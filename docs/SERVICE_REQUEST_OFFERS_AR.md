@@ -33,4 +33,3 @@
 ```powershell
 firebase deploy --only database,functions --project marwan-site
 ```
-
