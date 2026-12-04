@@ -135,41 +135,12 @@ class FirebaseProviderRepository implements ProviderRepository {
 
   @override
   Stream<ServiceOrder?> watchOrder(String orderId) {
-    return (() async* {
-      final profile = await _root.child('public_providers/$currentUid').get();
-      final profileMap = _map(profile.value);
-      final categoryId = profileMap?['categoryId']?.toString() ?? '';
-      final canReceiveRequests =
-          profileMap?['approvalStatus']?.toString() == 'approved' &&
-          profileMap?['subscriptionActive'] == true &&
-          profileMap?['isActive'] == true &&
-          profileMap?['isAvailable'] == true;
-      if (categoryId.isNotEmpty && canReceiveRequests) {
-        final openReference = _root.child(
-          'open_requests/$categoryId/$orderId',
-        );
-        final openSnapshot = await openReference.get();
-        if (openSnapshot.exists) {
-          yield* openReference.onValue.map((event) {
-            final map = _map(event.snapshot.value);
-            return map == null ? null : ServiceOrder.fromMap(orderId, map);
-          });
-          return;
-        }
+    return watchOrders().map((orders) {
+      for (final order in orders) {
+        if (order.id == orderId) return order;
       }
-      final assignedReference = _root.child('orders/$orderId');
-      final assigned = await assignedReference.get();
-      final assignedMap = _map(assigned.value);
-      if (assignedMap == null ||
-          assignedMap['technicianId']?.toString() != currentUid) {
-        yield null;
-        return;
-      }
-      yield* assignedReference.onValue.map((event) {
-        final map = _map(event.snapshot.value);
-        return map == null ? null : ServiceOrder.fromMap(orderId, map);
-      });
-    })();
+      return null;
+    });
   }
 
   @override
