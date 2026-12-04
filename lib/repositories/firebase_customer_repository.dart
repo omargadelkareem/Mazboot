@@ -158,6 +158,14 @@ class FirebaseCustomerRepository implements CustomerRepository {
     final reference = _root.child('orders').push();
     final orderId = reference.key;
     if (orderId == null) throw StateError('تعذر إنشاء رقم للطلب');
+    final profile = await loadProfile();
+    final area = profile?.area ?? '';
+    final governorate = profile?.governorate ?? '';
+    final publicAddress = area.trim().isNotEmpty
+        ? area
+        : governorate.trim().isNotEmpty
+        ? governorate
+        : 'تفاصيل المنطقة بعد قبول العرض';
     final now = DateTime.now().millisecondsSinceEpoch;
     final order = ServiceOrder(
       id: orderId,
@@ -174,7 +182,13 @@ class FirebaseCustomerRepository implements CustomerRepository {
       updatedAt: now,
       problemImageBase64: draft.problemImageBase64,
     );
-    await reference.set(order.toMap());
+    await _root.update(<String, Object?>{
+      'orders/$orderId': order.toMap(),
+      'open_requests/${order.categoryId}/$orderId': <String, Object?>{
+        ...order.toMap(),
+        'address': publicAddress,
+      },
+    });
     return order;
   }
 
@@ -230,30 +244,25 @@ class FirebaseCustomerRepository implements CustomerRepository {
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    await _root.child('orders/$orderId').update(<String, Object?>{
-      'technicianId': latestOffer.providerId,
-      'visitFee': latestOffer.price,
-      'status': ServiceOrderStatus.accepted.name,
-      'selectedOfferId': latestOffer.id,
-      'offerNote': latestOffer.note,
-      'estimatedArrivalMinutes': latestOffer.estimatedArrivalMinutes,
-      'includesMaterials': latestOffer.includesMaterials,
-      'updatedAt': now,
+    await _root.update(<String, Object?>{
+      'orders/$orderId/technicianId': latestOffer.providerId,
+      'orders/$orderId/visitFee': latestOffer.price,
+      'orders/$orderId/status': ServiceOrderStatus.accepted.name,
+      'orders/$orderId/selectedOfferId': latestOffer.id,
+      'orders/$orderId/offerNote': latestOffer.note,
+      'orders/$orderId/estimatedArrivalMinutes':
+          latestOffer.estimatedArrivalMinutes,
+      'orders/$orderId/includesMaterials': latestOffer.includesMaterials,
+      'orders/$orderId/updatedAt': now,
+      'open_requests/${order.categoryId}/$orderId': null,
+      'chats/$orderId/customerId': currentUid,
+      'chats/$orderId/technicianId': latestOffer.providerId,
+      'chats/$orderId/orderId': orderId,
+      'chats/$orderId/lastMessage': 'تم قبول عرض الفني',
+      'chats/$orderId/lastMessageAt': now,
+      'chats/$orderId/customerUnreadCount': 0,
+      'chats/$orderId/technicianUnreadCount': 1,
     });
-    try {
-      await _root.update(<String, Object?>{
-        'open_requests/${order.categoryId}/$orderId': null,
-        'chats/$orderId/customerId': currentUid,
-        'chats/$orderId/technicianId': latestOffer.providerId,
-        'chats/$orderId/orderId': orderId,
-        'chats/$orderId/lastMessage': 'تم قبول عرض الفني',
-        'chats/$orderId/lastMessageAt': now,
-        'chats/$orderId/customerUnreadCount': 0,
-        'chats/$orderId/technicianUnreadCount': 1,
-      });
-    } catch (_) {
-      // A database trigger also finalizes the feed and chat idempotently.
-    }
   }
 
   @override
