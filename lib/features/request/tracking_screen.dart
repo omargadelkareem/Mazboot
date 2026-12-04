@@ -10,6 +10,7 @@ import '../../models/service_order.dart';
 import '../../repositories/customer_repository.dart';
 import '../home/home_cubit.dart';
 import '../orders/orders_cubit.dart';
+import 'request_offers_screen.dart';
 
 class TrackingScreen extends StatelessWidget {
   const TrackingScreen({super.key, required this.orderId});
@@ -36,6 +37,9 @@ class TrackingScreen extends StatelessWidget {
               child: Text('الطلب غير موجود أو لا يخص هذا الحساب'),
             ),
           );
+        }
+        if (order.status == ServiceOrderStatus.awaitingOffers) {
+          return RequestOffersScreen(order: order);
         }
         final technician = context.watch<HomeCubit>().state.technicianById(
           order.technicianId,
@@ -292,6 +296,59 @@ class TrackingScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (order.visitFee > 0) ...<Widget>[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.powderGreen,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.payments_outlined,
+                              color: AppColors.success,
+                            ),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'العرض المتفق عليه',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            Text(
+                              '${order.visitFee} ج.م',
+                              style: const TextStyle(
+                                color: AppColors.success,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (order.offerNote?.isNotEmpty == true) ...<Widget>[
+                          const SizedBox(height: 8),
+                          Text(
+                            order.offerNote!,
+                            style: const TextStyle(fontSize: 10, height: 1.5),
+                          ),
+                        ],
+                        const SizedBox(height: 5),
+                        Text(
+                          'الوصول خلال ${order.estimatedArrivalMinutes} دقيقة • ${order.includesMaterials ? 'الخامات مشمولة' : 'الخامات غير مشمولة'}',
+                          style: const TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 9,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 Text(
                   'حالة الطلب',
@@ -317,7 +374,7 @@ class TrackingScreen extends StatelessWidget {
                       SizedBox(width: 9),
                       Expanded(
                         child: Text(
-                          'لأمانك: اتفق على السعر داخل الشات قبل بدء العمل، وما تدفعش إلا بعد التأكد من الخدمة.',
+                          'لأمانك: تفاصيل عرض السعر محفوظة داخل الطلب. أي تعديل إضافي لازم يكون واضح ومتفق عليه داخل المحادثة.',
                           style: TextStyle(
                             fontSize: 10,
                             color: AppColors.text,
@@ -454,6 +511,7 @@ class TrackingScreen extends StatelessWidget {
   }
 
   static String _statusHeadline(ServiceOrderStatus status) => switch (status) {
+    ServiceOrderStatus.awaitingOffers => 'طلبك مفتوح للعروض',
     ServiceOrderStatus.sent => 'طلبك وصل للفني',
     ServiceOrderStatus.accepted => 'الفني قبل طلبك',
     ServiceOrderStatus.onTheWay => 'الفني في الطريق إليك',
@@ -463,6 +521,7 @@ class TrackingScreen extends StatelessWidget {
   };
 
   static String _statusSubtitle(ServiceOrderStatus status) => switch (status) {
+    ServiceOrderStatus.awaitingOffers => 'العروض هتظهر لك أول بأول',
     ServiceOrderStatus.sent => 'في انتظار رد الفني',
     ServiceOrderStatus.accepted => 'تم تأكيد الموعد',
     ServiceOrderStatus.onTheWay => 'تابع وصول الفني وتواصل معاه',
@@ -531,6 +590,7 @@ class _OrderTimeline extends StatelessWidget {
   final ServiceOrderStatus status;
 
   int get _currentStep => switch (status) {
+    ServiceOrderStatus.awaitingOffers => 0,
     ServiceOrderStatus.sent => 0,
     ServiceOrderStatus.accepted => 1,
     ServiceOrderStatus.onTheWay => 2,

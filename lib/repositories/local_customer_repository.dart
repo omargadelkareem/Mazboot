@@ -12,6 +12,7 @@ import '../models/conversation.dart';
 import '../models/customer_profile.dart';
 import '../models/review.dart';
 import '../models/service_category.dart';
+import '../models/service_offer.dart';
 import '../models/service_order.dart';
 import '../models/technician.dart';
 import 'customer_repository.dart';
@@ -33,6 +34,7 @@ class LocalCustomerRepository implements CustomerRepository {
   late List<CustomerAddress> _addresses;
   late Map<String, List<ChatMessage>> _messages;
   late Map<String, List<TechnicianReview>> _reviews;
+  late Map<String, List<ServiceOffer>> _offers;
   late List<AppNotification> _notifications;
 
   @override
@@ -130,20 +132,36 @@ class LocalCustomerRepository implements CustomerRepository {
       date: draft.date,
       time: draft.time,
       visitFee: draft.visitFee,
-      status: ServiceOrderStatus.sent,
+      status: ServiceOrderStatus.awaitingOffers,
       createdAt: now,
       updatedAt: now,
       problemImageBase64: draft.problemImageBase64,
     );
     _orders.insert(0, order);
-    _messages[order.id] = <ChatMessage>[
-      ChatMessage(
-        id: _uuid.v4(),
-        senderId: 'system',
-        text: 'تم إرسال طلبك للفني. هنبلغك فور ما يرد.',
-        sentAt: now,
-      ),
-    ];
+    final matchingProviders = DemoData.technicians
+        .where(
+          (provider) =>
+              provider.categoryId == order.categoryId &&
+              provider.canReceiveOrders,
+        )
+        .take(3)
+        .toList();
+    _offers[order.id] = matchingProviders.indexed.map((entry) {
+      final provider = entry.$2;
+      return ServiceOffer(
+        id: provider.id,
+        requestId: order.id,
+        providerId: provider.id,
+        price: 180 + (entry.$1 * 45),
+        note: entry.$1.isEven
+            ? 'السعر يشمل المعاينة والتنفيذ، والخامات بعد الاتفاق.'
+            : 'أقدر أوصل في الموعد المحدد وأحدد الخامات بعد المعاينة.',
+        estimatedArrivalMinutes: 30 + (entry.$1 * 15),
+        includesMaterials: false,
+        createdAt: now + entry.$1,
+        updatedAt: now + entry.$1,
+      );
+    }).toList();
     _notifications.insert(
       0,
       AppNotification(
@@ -155,10 +173,71 @@ class LocalCustomerRepository implements CustomerRepository {
       ),
     );
     await _persistOrders();
-    await _persistMessages();
+    await _persistOffers();
     await _persistNotifications();
     _notify();
     return order;
+  }
+
+  @override
+  Stream<List<ServiceOffer>> watchOffers(String orderId) async* {
+    List<ServiceOffer> current() {
+      final values = List<ServiceOffer>.from(
+        _offers[orderId] ?? const <ServiceOffer>[],
+      );
+      values.sort((first, second) => first.price.compareTo(second.price));
+      return values;
+    }
+
+    yield current();
+    yield* _changes.stream.map((_) => current());
+  }
+
+  @override
+  Future<void> acceptOffer(String orderId, ServiceOffer offer) async {
+    final index = _orders.indexWhere((order) => order.id == orderId);
+    if (index == -1) throw StateError('الطلب غير موجود');
+    final order = _orders[index];
+    if (order.status != ServiceOrderStatus.awaitingOffers) {
+      throw StateError('تم اختيار فني لهذا الطلب بالفعل');
+    }
+    final storedOffer = (_offers[orderId] ?? const <ServiceOffer>[])
+        .where((item) => item.providerId == offer.providerId)
+        .firstOrNull;
+    if (storedOffer == null) throw StateError('العرض لم يعد متاحًا');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _orders[index] = order.copyWith(
+      technicianId: storedOffer.providerId,
+      visitFee: storedOffer.price,
+      status: ServiceOrderStatus.accepted,
+      selectedOfferId: storedOffer.id,
+      offerNote: storedOffer.note,
+      estimatedArrivalMinutes: storedOffer.estimatedArrivalMinutes,
+      includesMaterials: storedOffer.includesMaterials,
+      updatedAt: now,
+    );
+    _messages[orderId] = <ChatMessage>[
+      ChatMessage(
+        id: _uuid.v4(),
+        senderId: 'system',
+        text: 'تم قبول عرض الفني بقيمة ${storedOffer.price} جنيه.',
+        sentAt: now,
+      ),
+    ];
+    _notifications.insert(
+      0,
+      AppNotification(
+        id: _uuid.v4(),
+        title: 'تم قبول العرض',
+        body: 'تم تأكيد الفني والسعر لطلبك.',
+        createdAt: now,
+        orderId: orderId,
+      ),
+    );
+    await _persistOrders();
+    await _persistMessages();
+    await _persistNotifications();
+    _notify();
   }
 
   @override
@@ -477,6 +556,7 @@ class LocalCustomerRepository implements CustomerRepository {
       };
     }
     _reviews = _loadReviews();
+    _offers = _loadOffers();
     _notifications = _parseMapList(
       _box.read<Object?>('demo_notifications'),
       (map) =>
@@ -535,6 +615,23 @@ class LocalCustomerRepository implements CustomerRepository {
     });
   }
 
+  Map<String, List<ServiceOffer>> _loadOffers() {
+    final root = _objectMap(_box.read<Object?>('demo_offers'));
+    if (root == null) return <String, List<ServiceOffer>>{};
+    return root.map((key, value) {
+      return MapEntry(
+        key.toString(),
+        _parseMapList(
+          value,
+          (map) => ServiceOffer.fromMap(
+            map['id']?.toString() ?? map['providerId']?.toString() ?? '',
+            map,
+          ),
+        ),
+      );
+    });
+  }
+
   Future<void> _persistOrders() {
     return _box.write(
       'demo_orders',
@@ -562,6 +659,20 @@ class LocalCustomerRepository implements CustomerRepository {
     return _box.write(
       'demo_reviews',
       _reviews.map(
+        (key, value) => MapEntry(
+          key,
+          value
+              .map((item) => <String, Object?>{'id': item.id, ...item.toMap()})
+              .toList(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _persistOffers() {
+    return _box.write(
+      'demo_offers',
+      _offers.map(
         (key, value) => MapEntry(
           key,
           value

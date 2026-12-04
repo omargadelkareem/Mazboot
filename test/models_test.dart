@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hetta_customer/models/customer_profile.dart';
 import 'package:hetta_customer/models/provider_application.dart';
 import 'package:hetta_customer/models/service_category.dart';
+import 'package:hetta_customer/models/service_offer.dart';
 import 'package:hetta_customer/models/service_order.dart';
 import 'package:hetta_customer/models/technician.dart';
 import 'package:hetta_customer/core/services/auth_service.dart';
@@ -40,6 +41,26 @@ void main() {
         ServiceOrder.statusFromName('in_progress'),
         ServiceOrderStatus.inProgress,
       );
+      expect(
+        ServiceOrder.statusFromName('awaiting_offers'),
+        ServiceOrderStatus.awaitingOffers,
+      );
+    });
+
+    test('round-trips a technician price offer', () {
+      const offer = ServiceOffer(
+        id: 'provider-1',
+        requestId: 'order-1',
+        providerId: 'provider-1',
+        price: 250,
+        note: 'السعر يشمل المعاينة والتنفيذ',
+        estimatedArrivalMinutes: 30,
+        includesMaterials: false,
+        createdAt: 1000,
+        updatedAt: 1000,
+      );
+
+      expect(ServiceOffer.fromMap(offer.id, offer.toMap()), offer);
     });
   });
 

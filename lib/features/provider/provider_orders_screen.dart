@@ -97,7 +97,7 @@ class _OrdersContent extends StatelessWidget {
                   borderRadius: BorderRadius.circular(13),
                 ),
                 tabs: <Widget>[
-                  Tab(text: 'جديدة (${state.incoming.length})'),
+                  Tab(text: 'متاحة (${state.incoming.length})'),
                   Tab(text: 'جارية (${state.active.length})'),
                   Tab(text: 'مكتملة (${state.completed.length})'),
                   Tab(text: 'ملغية (${state.cancelled.length})'),
@@ -112,9 +112,9 @@ class _OrdersContent extends StatelessWidget {
                       children: <Widget>[
                         _OrderList(
                           orders: state.incoming,
-                          emptyTitle: 'مفيش طلبات جديدة',
+                          emptyTitle: 'مفيش طلبات متاحة',
                           emptyDescription:
-                              'الطلبات الجديدة هتظهر هنا فور وصولها.',
+                              'طلبات العملاء في تخصصك هتظهر هنا فور نشرها.',
                         ),
                         _OrderList(
                           orders: state.active,
@@ -184,6 +184,21 @@ class _ActionOrderCard extends StatelessWidget {
           order: order,
           onTap: () => context.push('/provider/order/${order.id}'),
         ),
+        if (order.status == ServiceOrderStatus.awaitingOffers) ...<Widget>[
+          const SizedBox(height: 7),
+          FilledButton.icon(
+            onPressed: () => context.push('/provider/order/${order.id}'),
+            icon: const Icon(Icons.payments_outlined, size: 18),
+            label: const Text('راجع الطلب وقدّم عرض سعر'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              backgroundColor: AppColors.primaryDark,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ],
         if (next != null) ...<Widget>[
           const SizedBox(height: 7),
           Row(

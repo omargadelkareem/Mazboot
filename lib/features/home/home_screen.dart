@@ -74,7 +74,7 @@ class HomeScreen extends StatelessWidget {
           _ServicesGrid(
             categories: categories,
             onTap: (category) =>
-                context.push('/technicians/${category.id}'),
+                context.push('/request/${category.id}'),
           ),
           const SizedBox(height: 28),
           SectionHeader(

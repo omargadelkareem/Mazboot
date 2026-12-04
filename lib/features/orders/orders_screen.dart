@@ -156,8 +156,9 @@ class _OrderCard extends StatelessWidget {
     final home = context.watch<HomeCubit>().state;
     final technician = home.technicianById(order.technicianId);
     final category = home.categoryById(order.categoryId);
-    if (technician == null || category == null) return const SizedBox.shrink();
+    if (category == null) return const SizedBox.shrink();
     final statusColor = switch (order.status) {
+      ServiceOrderStatus.awaitingOffers => AppColors.primaryDark,
       ServiceOrderStatus.completed => AppColors.success,
       ServiceOrderStatus.cancelled => AppColors.danger,
       ServiceOrderStatus.inProgress => AppColors.orange,
@@ -236,27 +237,42 @@ class _OrderCard extends StatelessWidget {
             ),
             Row(
               children: <Widget>[
-                RemoteImage(
-                  url: technician.imageUrl,
-                  base64Data: technician.imageBase64,
-                  width: 51,
-                  height: 51,
-                  borderRadius: 14,
-                ),
+                if (technician != null)
+                  RemoteImage(
+                    url: technician.imageUrl,
+                    base64Data: technician.imageBase64,
+                    width: 51,
+                    height: 51,
+                    borderRadius: 14,
+                  )
+                else
+                  Container(
+                    width: 51,
+                    height: 51,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      Icons.groups_2_outlined,
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        technician.name,
+                        technician?.name ?? 'في انتظار عروض الفنيين',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
-                        technician.profession,
+                        technician?.profession ??
+                            'اختار السعر والتقييم المناسبين ليك',
                         style: const TextStyle(
                           fontSize: 9,
                           color: AppColors.textMuted,
@@ -311,7 +327,11 @@ class _OrderCard extends StatelessWidget {
               child: type == _OrderListType.completed
                   ? OutlinedButton.icon(
                       onPressed: () =>
-                          _showRating(context, order, technician.name),
+                          _showRating(
+                            context,
+                            order,
+                            technician?.name ?? 'الفني',
+                          ),
                       icon: const Icon(Icons.star_outline_rounded, size: 18),
                       label: const Text('قيّم الخدمة'),
                       style: OutlinedButton.styleFrom(
@@ -332,7 +352,9 @@ class _OrderCard extends StatelessWidget {
                       ),
                       label: Text(
                         type == _OrderListType.current
-                            ? 'تتبع الطلب'
+                            ? order.status == ServiceOrderStatus.awaitingOffers
+                                  ? 'شوف عروض السعر'
+                                  : 'تتبع الطلب'
                             : 'عرض التفاصيل',
                       ),
                       style: FilledButton.styleFrom(

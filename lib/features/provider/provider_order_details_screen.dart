@@ -4,7 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/services/image_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/ui_utils.dart';
+import '../../models/service_offer.dart';
 import '../../models/service_order.dart';
+import '../../repositories/provider_repository.dart';
 import '../home/home_cubit.dart';
 import 'provider_order_card.dart';
 import 'provider_workspace_cubit.dart';
@@ -35,11 +38,20 @@ class ProviderOrderDetailsScreen extends StatelessWidget {
     final next = providerNextStatus(order.status);
     return Scaffold(
       appBar: AppBar(title: const Text('تفاصيل الطلب')),
-      bottomNavigationBar: _BottomActions(order: order, next: next),
+      bottomNavigationBar: order.status == ServiceOrderStatus.awaitingOffers
+          ? _OfferBottomAction(order: order)
+          : _BottomActions(order: order, next: next),
       body: SafeArea(
         top: false,
         child: ListView(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, next == null ? 24 : 112),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            8,
+            16,
+            order.status == ServiceOrderStatus.awaitingOffers || next != null
+                ? 112
+                : 24,
+          ),
           children: <Widget>[
             Container(
               padding: const EdgeInsets.all(17),
@@ -155,6 +167,16 @@ class ProviderOrderDetailsScreen extends StatelessWidget {
                 ),
               ),
             ],
+            if (order.status == ServiceOrderStatus.awaitingOffers) ...<Widget>[
+              const SizedBox(height: 12),
+              StreamBuilder<ServiceOffer?>(
+                stream: context.read<ProviderRepository>().watchOffer(
+                  order.id,
+                ),
+                builder: (context, snapshot) =>
+                    _CurrentOfferCard(offer: snapshot.data),
+              ),
+            ],
             const SizedBox(height: 12),
             _SectionCard(
               title: 'العنوان',
@@ -178,44 +200,60 @@ class ProviderOrderDetailsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            _SectionCard(
-              title: 'العميل والتواصل',
-              icon: Icons.person_outline_rounded,
-              child: Row(
-                children: <Widget>[
-                  const CircleAvatar(
-                    radius: 23,
-                    backgroundColor: AppColors.powderBlue,
-                    child: Icon(Icons.person_rounded, color: AppColors.navy),
+            if (order.status == ServiceOrderStatus.awaitingOffers)
+              const _SectionCard(
+                title: 'بيانات العميل',
+                icon: Icons.privacy_tip_outlined,
+                child: Text(
+                  'المحادثة وبيانات التواصل هيتفتحوا بعد ما العميل يختار عرضك.',
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 11,
+                    height: 1.55,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'عميل مظبوط • ${_customerReference(order.customerId)}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const Text(
-                          'التواصل الآمن داخل محادثة الطلب',
-                          style: TextStyle(
-                            color: AppColors.textMuted,
-                            fontSize: 9,
+                ),
+              )
+            else
+              _SectionCard(
+                title: 'العميل والتواصل',
+                icon: Icons.person_outline_rounded,
+                child: Row(
+                  children: <Widget>[
+                    const CircleAvatar(
+                      radius: 23,
+                      backgroundColor: AppColors.powderBlue,
+                      child: Icon(Icons.person_rounded, color: AppColors.navy),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'عميل مظبوط • ${_customerReference(order.customerId)}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                      ],
+                          const Text(
+                            'التواصل الآمن داخل محادثة الطلب',
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 9,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton.filledTonal(
-                    onPressed: () => context.push(
-                      '/provider/chat/${order.id}/${order.customerId}',
+                    IconButton.filledTonal(
+                      onPressed: () => context.push(
+                        '/provider/chat/${order.id}/${order.customerId}',
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline_rounded),
                     ),
-                    icon: const Icon(Icons.chat_bubble_outline_rounded),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 12),
             _SectionCard(
               title: 'تقدم الطلب',
@@ -229,7 +267,7 @@ class ProviderOrderDetailsScreen extends StatelessWidget {
                 color: AppColors.powderGreen,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: const Row(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Icon(
@@ -240,8 +278,10 @@ class ProviderOrderDetailsScreen extends StatelessWidget {
                   SizedBox(width: 9),
                   Expanded(
                     child: Text(
-                      'اتفق على سعر التنفيذ مع العميل قبل بدء الشغل. الدفع والتحصيل بيتموا بينكم مباشرة.',
-                      style: TextStyle(fontSize: 10, height: 1.55),
+                      order.status == ServiceOrderStatus.awaitingOffers
+                          ? 'اكتب سعر واضح، وقت الوصول، وهل الخامات داخلة في السعر علشان العميل يقدر يقارن بشكل عادل.'
+                          : 'السعر المتفق عليه ${order.visitFee} جنيه. التزم بتفاصيل عرضك قبل بدء التنفيذ.',
+                      style: const TextStyle(fontSize: 10, height: 1.55),
                     ),
                   ),
                 ],
@@ -257,6 +297,268 @@ class ProviderOrderDetailsScreen extends StatelessWidget {
     if (value.isEmpty) return 'عميل';
     if (value.length <= 5) return '#$value';
     return '#${value.substring(value.length - 5).toUpperCase()}';
+  }
+}
+
+class _CurrentOfferCard extends StatelessWidget {
+  const _CurrentOfferCard({required this.offer});
+
+  final ServiceOffer? offer;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = offer;
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: current == null ? AppColors.primarySoft : AppColors.powderGreen,
+        borderRadius: BorderRadius.circular(19),
+      ),
+      child: current == null
+          ? const Row(
+              children: <Widget>[
+                Icon(Icons.payments_outlined, color: AppColors.primaryDark),
+                SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    'لسه ما قدمتش عرض سعر للطلب ده.',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.task_alt_rounded,
+                      color: AppColors.success,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'عرضك الحالي',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Text(
+                      '${current.price} ج.م',
+                      style: const TextStyle(
+                        color: AppColors.success,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  current.note,
+                  style: const TextStyle(fontSize: 10, height: 1.5),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'الوصول خلال ${current.estimatedArrivalMinutes} دقيقة • ${current.includesMaterials ? 'الخامات مشمولة' : 'الخامات غير مشمولة'}',
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 9,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _OfferBottomAction extends StatelessWidget {
+  const _OfferBottomAction({required this.order});
+
+  final ServiceOrder order;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      minimum: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+      child: StreamBuilder<ServiceOffer?>(
+        stream: context.read<ProviderRepository>().watchOffer(order.id),
+        builder: (context, snapshot) {
+          final offer = snapshot.data;
+          return FilledButton.icon(
+            onPressed: () => _showOfferSheet(context, order, offer),
+            icon: Icon(
+              offer == null ? Icons.add_card_rounded : Icons.edit_outlined,
+            ),
+            label: Text(
+              offer == null ? 'قدّم عرض سعر' : 'عدّل عرضك الحالي',
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              backgroundColor: AppColors.primaryDark,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+Future<void> _showOfferSheet(
+  BuildContext context,
+  ServiceOrder order,
+  ServiceOffer? current,
+) async {
+  final priceController = TextEditingController(
+    text: current?.price.toString() ?? '',
+  );
+  final arrivalController = TextEditingController(
+    text: current?.estimatedArrivalMinutes.toString() ?? '30',
+  );
+  final noteController = TextEditingController(text: current?.note ?? '');
+  var includesMaterials = current?.includesMaterials ?? false;
+  final shouldSave = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => StatefulBuilder(
+      builder: (context, setSheetState) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          18,
+          0,
+          18,
+          MediaQuery.viewInsetsOf(sheetContext).bottom + 22,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                current == null ? 'قدّم عرض سعر' : 'عدّل عرضك',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 5),
+              const Text(
+                'اكتب سعر واضح وتفاصيل تساعد العميل يقارن عرضك بباقي الفنيين.',
+                style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+              ),
+              const SizedBox(height: 15),
+              TextField(
+                controller: priceController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'السعر المقترح بالجنيه',
+                  prefixIcon: Icon(Icons.payments_outlined),
+                  suffixText: 'ج.م',
+                ),
+              ),
+              const SizedBox(height: 11),
+              TextField(
+                controller: arrivalController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'وقت الوصول المتوقع',
+                  prefixIcon: Icon(Icons.schedule_rounded),
+                  suffixText: 'دقيقة',
+                ),
+              ),
+              const SizedBox(height: 11),
+              TextField(
+                controller: noteController,
+                minLines: 3,
+                maxLines: 5,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  labelText: 'تفاصيل العرض',
+                  hintText: 'اكتب السعر يشمل إيه وأي ملاحظات مهمة…',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                value: includesMaterials,
+                activeColor: AppColors.primary,
+                onChanged: (value) =>
+                    setSheetState(() => includesMaterials = value),
+                title: const Text(
+                  'السعر يشمل الخامات',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'فعّلها فقط لو السعر شامل قطع الغيار أو الخامات المطلوبة.',
+                  style: TextStyle(fontSize: 9),
+                ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton(
+                onPressed: () {
+                  final price = int.tryParse(priceController.text.trim());
+                  final arrival = int.tryParse(arrivalController.text.trim());
+                  if (price == null || price <= 0) {
+                    UiUtils.showSnackBar(sheetContext, 'اكتب سعر عرض صحيح.');
+                    return;
+                  }
+                  if (arrival == null || arrival < 10 || arrival > 1440) {
+                    UiUtils.showSnackBar(
+                      sheetContext,
+                      'وقت الوصول من 10 دقائق إلى 24 ساعة.',
+                    );
+                    return;
+                  }
+                  if (noteController.text.trim().length < 3) {
+                    UiUtils.showSnackBar(
+                      sheetContext,
+                      'اكتب تفاصيل مختصرة للعرض.',
+                    );
+                    return;
+                  }
+                  Navigator.pop(sheetContext, true);
+                },
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(51),
+                ),
+                child: const Text('إرسال العرض للعميل'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  final price = int.tryParse(priceController.text.trim());
+  final arrival = int.tryParse(arrivalController.text.trim());
+  final note = noteController.text.trim();
+  priceController.dispose();
+  arrivalController.dispose();
+  noteController.dispose();
+  if (shouldSave != true ||
+      price == null ||
+      arrival == null ||
+      !context.mounted) {
+    return;
+  }
+  try {
+    await context.read<ProviderRepository>().submitOffer(
+      orderId: order.id,
+      price: price,
+      note: note,
+      estimatedArrivalMinutes: arrival,
+      includesMaterials: includesMaterials,
+    );
+    if (context.mounted) {
+      UiUtils.showSnackBar(context, 'تم إرسال عرضك للعميل بنجاح.');
+    }
+  } catch (error) {
+    if (context.mounted) {
+      UiUtils.showSnackBar(
+        context,
+        error.toString().replaceFirst('Bad state: ', ''),
+      );
+    }
   }
 }
 
@@ -359,6 +661,20 @@ class _StatusTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (status == ServiceOrderStatus.awaitingOffers) {
+      return const Row(
+        children: <Widget>[
+          Icon(Icons.campaign_outlined, color: AppColors.primaryDark),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'الطلب مفتوح للعروض. لو العميل اختار عرضك هينتقل تلقائيًا للطلبات الجارية.',
+              style: TextStyle(fontSize: 10, height: 1.5),
+            ),
+          ),
+        ],
+      );
+    }
     if (status == ServiceOrderStatus.cancelled) {
       return const Row(
         children: <Widget>[
@@ -430,6 +746,7 @@ class _StatusTimeline extends StatelessWidget {
   }
 
   static String _shortLabel(ServiceOrderStatus status) => switch (status) {
+    ServiceOrderStatus.awaitingOffers => 'عروض',
     ServiceOrderStatus.sent => 'جديد',
     ServiceOrderStatus.accepted => 'مقبول',
     ServiceOrderStatus.onTheWay => 'في الطريق',

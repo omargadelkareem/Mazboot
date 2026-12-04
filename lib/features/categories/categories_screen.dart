@@ -116,7 +116,7 @@ class _CategoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => context.push('/technicians/${category.id}'),
+      onTap: () => context.push('/request/${category.id}'),
       borderRadius: BorderRadius.circular(18),
       child: Ink(
         padding: const EdgeInsets.all(15),

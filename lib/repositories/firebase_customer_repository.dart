@@ -12,6 +12,7 @@ import '../models/conversation.dart';
 import '../models/customer_profile.dart';
 import '../models/review.dart';
 import '../models/service_category.dart';
+import '../models/service_offer.dart';
 import '../models/service_order.dart';
 import '../models/technician.dart';
 import 'customer_repository.dart';
@@ -167,23 +168,92 @@ class FirebaseCustomerRepository implements CustomerRepository {
       address: draft.address,
       date: draft.date,
       time: draft.time,
-      visitFee: draft.visitFee,
-      status: ServiceOrderStatus.sent,
+      visitFee: 0,
+      status: ServiceOrderStatus.awaitingOffers,
       createdAt: now,
       updatedAt: now,
       problemImageBase64: draft.problemImageBase64,
     );
     await reference.set(order.toMap());
-    await _root.child('chats/$orderId').update(<String, Object?>{
-      'customerId': currentUid,
-      'technicianId': order.technicianId,
-      'orderId': orderId,
-      'lastMessage': 'تم إنشاء طلب جديد',
-      'lastMessageAt': now,
-      'customerUnreadCount': 0,
-      'technicianUnreadCount': 1,
-    });
     return order;
+  }
+
+  @override
+  Stream<List<ServiceOffer>> watchOffers(String orderId) {
+    return _root.child('offers/$orderId').onValue.map((event) {
+      final offers = _children(event.snapshot.value)
+          .map((entry) => ServiceOffer.fromMap(entry.key, entry.value))
+          .where((offer) => offer.price > 0)
+          .toList();
+      offers.sort((first, second) {
+        final byPrice = first.price.compareTo(second.price);
+        return byPrice != 0
+            ? byPrice
+            : first.createdAt.compareTo(second.createdAt);
+      });
+      return offers;
+    });
+  }
+
+  @override
+  Future<void> acceptOffer(String orderId, ServiceOffer offer) async {
+    final orderSnapshot = await _root.child('orders/$orderId').get();
+    final orderMap = _map(orderSnapshot.value);
+    if (orderMap == null || orderMap['customerId']?.toString() != currentUid) {
+      throw StateError('الطلب غير موجود أو لا يخص هذا الحساب');
+    }
+    final order = ServiceOrder.fromMap(orderId, orderMap);
+    if (order.status != ServiceOrderStatus.awaitingOffers) {
+      throw StateError('تم اختيار فني لهذا الطلب بالفعل');
+    }
+
+    final offerSnapshot = await _root
+        .child('offers/$orderId/${offer.providerId}')
+        .get();
+    final offerMap = _map(offerSnapshot.value);
+    if (offerMap == null) throw StateError('العرض لم يعد متاحًا');
+    final latestOffer = ServiceOffer.fromMap(offer.providerId, offerMap);
+    if (latestOffer.price <= 0 || latestOffer.requestId != orderId) {
+      throw StateError('بيانات العرض غير صحيحة');
+    }
+
+    final providerSnapshot = await _root
+        .child('public_providers/${latestOffer.providerId}')
+        .get();
+    final providerMap = _map(providerSnapshot.value);
+    if (providerMap == null ||
+        providerMap['categoryId']?.toString() != order.categoryId ||
+        providerMap['approvalStatus']?.toString() != 'approved' ||
+        providerMap['subscriptionActive'] != true ||
+        providerMap['isActive'] != true) {
+      throw StateError('الفني غير متاح حاليًا');
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _root.child('orders/$orderId').update(<String, Object?>{
+      'technicianId': latestOffer.providerId,
+      'visitFee': latestOffer.price,
+      'status': ServiceOrderStatus.accepted.name,
+      'selectedOfferId': latestOffer.id,
+      'offerNote': latestOffer.note,
+      'estimatedArrivalMinutes': latestOffer.estimatedArrivalMinutes,
+      'includesMaterials': latestOffer.includesMaterials,
+      'updatedAt': now,
+    });
+    try {
+      await _root.update(<String, Object?>{
+        'open_requests/${order.categoryId}/$orderId': null,
+        'chats/$orderId/customerId': currentUid,
+        'chats/$orderId/technicianId': latestOffer.providerId,
+        'chats/$orderId/orderId': orderId,
+        'chats/$orderId/lastMessage': 'تم قبول عرض الفني',
+        'chats/$orderId/lastMessageAt': now,
+        'chats/$orderId/customerUnreadCount': 0,
+        'chats/$orderId/technicianUnreadCount': 1,
+      });
+    } catch (_) {
+      // A database trigger also finalizes the feed and chat idempotently.
+    }
   }
 
   @override

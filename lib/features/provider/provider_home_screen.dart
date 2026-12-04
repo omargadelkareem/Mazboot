@@ -69,7 +69,7 @@ class ProviderHomeScreen extends StatelessWidget {
                   child: _StatCard(
                     icon: Icons.notifications_active_outlined,
                     value: '${state.incoming.length}',
-                    label: 'طلبات جديدة',
+                    label: 'طلبات متاحة',
                     color: AppColors.orange,
                   ),
                 ),
@@ -98,7 +98,7 @@ class ProviderHomeScreen extends StatelessWidget {
               children: <Widget>[
                 const Expanded(
                   child: Text(
-                    'أحدث الطلبات',
+                    'أحدث الطلبات في تخصصك',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                   ),
                 ),

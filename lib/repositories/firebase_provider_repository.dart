@@ -7,6 +7,7 @@ import '../core/config/app_config.dart';
 import '../core/services/auth_service.dart';
 import '../models/chat_message.dart';
 import '../models/provider_conversation.dart';
+import '../models/service_offer.dart';
 import '../models/service_order.dart';
 import '../models/technician.dart';
 import 'provider_repository.dart';
@@ -49,30 +50,133 @@ class FirebaseProviderRepository implements ProviderRepository {
 
   @override
   Stream<List<ServiceOrder>> watchOrders() {
-    return _root
-        .child('orders')
-        .orderByChild('technicianId')
-        .equalTo(currentUid)
-        .onValue
-        .map((event) {
-          final values = _children(event.snapshot.value)
-              .map((entry) => ServiceOrder.fromMap(entry.key, entry.value))
-              .toList();
-          values.sort(
-            (first, second) => second.createdAt.compareTo(first.createdAt),
-          );
-          return values;
-        });
+    late final StreamController<List<ServiceOrder>> controller;
+    StreamSubscription<DatabaseEvent>? openSubscription;
+    StreamSubscription<DatabaseEvent>? assignedSubscription;
+    var openRequests = <ServiceOrder>[];
+    var assignedOrders = <ServiceOrder>[];
+
+    void emitOrders() {
+      if (controller.isClosed) return;
+      final byId = <String, ServiceOrder>{
+        for (final order in openRequests) order.id: order,
+        for (final order in assignedOrders) order.id: order,
+      };
+      final values = byId.values.toList()
+        ..sort(
+          (first, second) => second.createdAt.compareTo(first.createdAt),
+        );
+      controller.add(values);
+    }
+
+    Future<void> start() async {
+      try {
+        final profileSnapshot = await _root
+            .child('public_providers/$currentUid')
+            .get();
+        final profileMap = _map(profileSnapshot.value);
+        final categoryId = profileMap?['categoryId']?.toString() ?? '';
+        final canReceiveRequests =
+            profileMap?['approvalStatus']?.toString() == 'approved' &&
+            profileMap?['subscriptionActive'] == true &&
+            profileMap?['isActive'] == true &&
+            profileMap?['isAvailable'] == true;
+        if (categoryId.isNotEmpty && canReceiveRequests) {
+          openSubscription = _root
+              .child('open_requests/$categoryId')
+              .onValue
+              .listen(
+                (event) {
+                  openRequests = _children(event.snapshot.value)
+                      .map(
+                        (entry) => ServiceOrder.fromMap(entry.key, entry.value),
+                      )
+                      .where(
+                        (order) =>
+                            order.status == ServiceOrderStatus.awaitingOffers,
+                      )
+                      .toList();
+                  emitOrders();
+                },
+                onError: controller.addError,
+              );
+        }
+        assignedSubscription = _root
+            .child('orders')
+            .orderByChild('technicianId')
+            .equalTo(currentUid)
+            .onValue
+            .listen(
+              (event) {
+                assignedOrders = _children(event.snapshot.value)
+                    .map(
+                      (entry) => ServiceOrder.fromMap(entry.key, entry.value),
+                    )
+                    .toList();
+                emitOrders();
+              },
+              onError: controller.addError,
+            );
+        emitOrders();
+      } catch (error, stackTrace) {
+        controller.addError(error, stackTrace);
+      }
+    }
+
+    controller = StreamController<List<ServiceOrder>>(
+      onListen: () => unawaited(start()),
+      onCancel: () async {
+        await openSubscription?.cancel();
+        await assignedSubscription?.cancel();
+      },
+    );
+    return controller.stream;
   }
 
   @override
   Stream<ServiceOrder?> watchOrder(String orderId) {
-    return _root.child('orders/$orderId').onValue.map((event) {
-      final map = _map(event.snapshot.value);
-      if (map == null || map['technicianId']?.toString() != currentUid) {
-        return null;
+    return (() async* {
+      final profile = await _root.child('public_providers/$currentUid').get();
+      final profileMap = _map(profile.value);
+      final categoryId = profileMap?['categoryId']?.toString() ?? '';
+      final canReceiveRequests =
+          profileMap?['approvalStatus']?.toString() == 'approved' &&
+          profileMap?['subscriptionActive'] == true &&
+          profileMap?['isActive'] == true &&
+          profileMap?['isAvailable'] == true;
+      if (categoryId.isNotEmpty && canReceiveRequests) {
+        final openReference = _root.child(
+          'open_requests/$categoryId/$orderId',
+        );
+        final openSnapshot = await openReference.get();
+        if (openSnapshot.exists) {
+          yield* openReference.onValue.map((event) {
+            final map = _map(event.snapshot.value);
+            return map == null ? null : ServiceOrder.fromMap(orderId, map);
+          });
+          return;
+        }
       }
-      return ServiceOrder.fromMap(orderId, map);
+      final assignedReference = _root.child('orders/$orderId');
+      final assigned = await assignedReference.get();
+      final assignedMap = _map(assigned.value);
+      if (assignedMap == null ||
+          assignedMap['technicianId']?.toString() != currentUid) {
+        yield null;
+        return;
+      }
+      yield* assignedReference.onValue.map((event) {
+        final map = _map(event.snapshot.value);
+        return map == null ? null : ServiceOrder.fromMap(orderId, map);
+      });
+    })();
+  }
+
+  @override
+  Stream<ServiceOffer?> watchOffer(String orderId) {
+    return _root.child('offers/$orderId/$currentUid').onValue.map((event) {
+      final map = _map(event.snapshot.value);
+      return map == null ? null : ServiceOffer.fromMap(currentUid, map);
     });
   }
 
@@ -156,6 +260,40 @@ class FirebaseProviderRepository implements ProviderRepository {
   }
 
   @override
+  Future<void> submitOffer({
+    required String orderId,
+    required int price,
+    required String note,
+    required int estimatedArrivalMinutes,
+    required bool includesMaterials,
+  }) async {
+    if (price < 1 || price > 1000000) {
+      throw StateError('اكتب سعر عرض صحيح');
+    }
+    if (note.trim().length < 3 || note.trim().length > 500) {
+      throw StateError('اكتب تفاصيل مختصرة للعرض');
+    }
+    if (estimatedArrivalMinutes < 10 || estimatedArrivalMinutes > 1440) {
+      throw StateError('وقت الوصول لازم يكون بين 10 دقائق و24 ساعة');
+    }
+    final existing = await _root.child('offers/$orderId/$currentUid').get();
+    final existingMap = _map(existing.value);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final offer = ServiceOffer(
+      id: currentUid,
+      requestId: orderId,
+      providerId: currentUid,
+      price: price,
+      note: note.trim(),
+      estimatedArrivalMinutes: estimatedArrivalMinutes,
+      includesMaterials: includesMaterials,
+      createdAt: (existingMap?['createdAt'] as num?)?.toInt() ?? now,
+      updatedAt: now,
+    );
+    await _root.child('offers/$orderId/$currentUid').set(offer.toMap());
+  }
+
+  @override
   Future<void> sendMessage({
     required String orderId,
     required String customerId,
@@ -189,6 +327,7 @@ class FirebaseProviderRepository implements ProviderRepository {
   static bool _canMove(ServiceOrderStatus current, ServiceOrderStatus next) {
     if (current == next) return true;
     return switch (current) {
+      ServiceOrderStatus.awaitingOffers => false,
       ServiceOrderStatus.sent =>
         next == ServiceOrderStatus.accepted ||
             next == ServiceOrderStatus.cancelled,

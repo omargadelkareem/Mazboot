@@ -26,11 +26,16 @@ class ProviderWorkspaceState extends Equatable {
   final String? message;
 
   List<ServiceOrder> get incoming =>
-      orders.where((order) => order.status == ServiceOrderStatus.sent).toList();
+      orders
+          .where(
+            (order) => order.status == ServiceOrderStatus.awaitingOffers,
+          )
+          .toList();
 
   List<ServiceOrder> get active => orders
       .where(
         (order) =>
+            order.status == ServiceOrderStatus.sent ||
             order.status == ServiceOrderStatus.accepted ||
             order.status == ServiceOrderStatus.onTheWay ||
             order.status == ServiceOrderStatus.inProgress,
@@ -130,6 +135,11 @@ class ProviderWorkspaceCubit extends Cubit<ProviderWorkspaceState> {
     );
     try {
       await repository.setAvailability(available);
+      await _ordersSubscription?.cancel();
+      _ordersSubscription = repository.watchOrders().listen(
+        (orders) => emit(state.copyWith(orders: orders, loading: false)),
+        onError: (_) => _emitError('تعذر تحميل الطلبات.'),
+      );
       emit(state.copyWith(saving: false, clearMessage: true));
     } catch (_) {
       emit(

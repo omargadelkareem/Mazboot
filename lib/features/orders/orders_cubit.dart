@@ -4,7 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../models/service_order.dart';
-import '../../models/technician.dart';
+import '../../models/service_offer.dart';
 import '../../repositories/customer_repository.dart';
 
 class OrdersState extends Equatable {
@@ -75,7 +75,7 @@ class OrdersCubit extends Cubit<OrdersState> {
   }
 
   Future<ServiceOrder?> create({
-    required Technician technician,
+    required String categoryId,
     required String problem,
     required String address,
     required String date,
@@ -87,14 +87,14 @@ class OrdersCubit extends Cubit<OrdersState> {
       final order = await repository.createOrder(
         ServiceOrder(
           id: '',
-          technicianId: technician.id,
-          categoryId: technician.categoryId,
+          technicianId: '',
+          categoryId: categoryId,
           problem: problem,
           address: address,
           date: date,
           time: time,
           visitFee: 0,
-          status: ServiceOrderStatus.sent,
+          status: ServiceOrderStatus.awaitingOffers,
           problemImageBase64: problemImageBase64,
         ),
       );
@@ -108,6 +108,30 @@ class OrdersCubit extends Cubit<OrdersState> {
         ),
       );
       return null;
+    }
+  }
+
+  Future<bool> acceptOffer(ServiceOrder order, ServiceOffer offer) async {
+    if (state.actionLoading ||
+        order.status != ServiceOrderStatus.awaitingOffers) {
+      return false;
+    }
+    emit(state.copyWith(actionLoading: true));
+    try {
+      await repository.acceptOffer(order.id, offer);
+      emit(state.copyWith(actionLoading: false));
+      return true;
+    } catch (error) {
+      final message = error.toString().replaceFirst('Bad state: ', '');
+      emit(
+        state.copyWith(
+          actionLoading: false,
+          message: message.isEmpty
+              ? 'تعذر قبول العرض. حاول مرة أخرى.'
+              : message,
+        ),
+      );
+      return false;
     }
   }
 

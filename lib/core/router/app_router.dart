@@ -159,9 +159,9 @@ abstract final class AppRouter {
         ),
       ),
       GoRoute(
-        path: '/request/:technicianId',
+        path: '/request/:categoryId',
         builder: (_, state) => CreateRequestScreen(
-          technicianId: state.pathParameters['technicianId'] ?? '',
+          categoryId: state.pathParameters['categoryId'] ?? '',
         ),
       ),
       GoRoute(

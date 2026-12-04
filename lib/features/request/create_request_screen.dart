@@ -6,17 +6,17 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/services/image_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/ui_utils.dart';
+import '../../core/widgets/category_image.dart';
 import '../../core/widgets/primary_button.dart';
-import '../../core/widgets/remote_image.dart';
 import '../../models/address.dart';
 import '../home/home_cubit.dart';
 import '../orders/orders_cubit.dart';
 import '../profile/profile_cubit.dart';
 
 class CreateRequestScreen extends StatefulWidget {
-  const CreateRequestScreen({super.key, required this.technicianId});
+  const CreateRequestScreen({super.key, required this.categoryId});
 
-  final String technicianId;
+  final String categoryId;
 
   @override
   State<CreateRequestScreen> createState() => _CreateRequestScreenState();
@@ -86,15 +86,16 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   }
 
   Future<void> _submit() async {
-    final technician = context.read<HomeCubit>().state.technicianById(
-      widget.technicianId,
+    final home = context.read<HomeCubit>().state;
+    final category = home.categoryById(widget.categoryId);
+    if (category == null) return;
+    final availableProviders = home.technicians.where(
+      (provider) =>
+          provider.categoryId == widget.categoryId &&
+          provider.canReceiveOrders,
     );
-    if (technician == null) return;
-    if (!technician.canReceiveOrders) {
-      UiUtils.showSnackBar(
-        context,
-        'الفني غير متاح لاستقبال طلبات جديدة حاليًا.',
-      );
+    if (availableProviders.isEmpty) {
+      UiUtils.showSnackBar(context, 'مفيش فنيين متاحين في الفئة دي حاليًا.');
       return;
     }
     if (_problemController.text.trim().length < 8) {
@@ -109,7 +110,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       return;
     }
     final order = await context.read<OrdersCubit>().create(
-      technician: technician,
+      categoryId: category.id,
       problem: _problemController.text.trim(),
       address: _addressController.text.trim(),
       date: _dates[_dateIndex],
@@ -130,18 +131,24 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   @override
   Widget build(BuildContext context) {
     final home = context.watch<HomeCubit>().state;
-    final technician = home.technicianById(widget.technicianId);
+    final category = home.categoryById(widget.categoryId);
+    final availableProvidersCount = home.technicians
+        .where(
+          (provider) =>
+              provider.categoryId == widget.categoryId &&
+              provider.canReceiveOrders,
+        )
+        .length;
     final sending = context.watch<OrdersCubit>().state.actionLoading;
-    if (technician == null) {
+    if (category == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('تفاصيل الطلب')),
-        body: const Center(child: Text('الفني غير متاح حاليًا')),
+        body: const Center(child: Text('الخدمة غير متاحة حاليًا')),
       );
     }
-    final category = home.categoryById(technician.categoryId);
     final imageBytes = context.read<ImageService>().decode(_imageBase64);
     return Scaffold(
-      appBar: AppBar(title: const Text('تفاصيل الطلب')),
+      appBar: AppBar(title: Text('طلب ${category.name}')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
         child: Column(
@@ -156,27 +163,21 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               ),
               child: Row(
                 children: <Widget>[
-                  RemoteImage(
-                    url: technician.imageUrl,
-                    base64Data: technician.imageBase64,
-                    width: 64,
-                    height: 64,
-                    borderRadius: 16,
-                  ),
+                  CategoryImage(category: category, size: 64),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
-                          technician.name,
+                          category.name,
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
-                          '${category?.name ?? ''} • ${technician.profession}',
+                          category.subtitle,
                           style: const TextStyle(
                             color: AppColors.textMuted,
                             fontSize: 11,
@@ -184,8 +185,9 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          '★ ${technician.rating}  •  ${technician.distanceKm} كم',
+                          '$availableProvidersCount فني متاح لاستقبال طلبك',
                           style: const TextStyle(
+                            color: AppColors.success,
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                           ),
@@ -193,12 +195,11 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                       ],
                     ),
                   ),
-                  if (technician.isVerified)
-                    const Icon(
-                      Icons.verified_rounded,
-                      color: AppColors.navy,
-                      size: 20,
-                    ),
+                  const Icon(
+                    Icons.groups_2_outlined,
+                    color: AppColors.navy,
+                    size: 25,
+                  ),
                 ],
               ),
             ),
@@ -373,11 +374,14 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               ),
               child: Column(
                 children: <Widget>[
-                  _SummaryRow(label: 'إرسال الطلب', value: 'مجاني'),
+                  _SummaryRow(
+                    label: 'إرسال الطلب',
+                    value: 'لكل فنيين ${category.name}',
+                  ),
                   const SizedBox(height: 8),
                   const _SummaryRow(
-                    label: 'السعر النهائي',
-                    value: 'بعد الاتفاق مع الفني',
+                    label: 'الخطوة التالية',
+                    value: 'استقبال ومقارنة عروض السعر',
                   ),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 10),
@@ -393,7 +397,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                       SizedBox(width: 7),
                       Expanded(
                         child: Text(
-                          'لا توجد رسوم معاينة أو دفع مسبق داخل التطبيق.',
+                          'اختار العرض المناسب بعد مراجعة سعر وتقييم كل فني.',
                           style: TextStyle(
                             fontSize: 10,
                             color: AppColors.textMuted,
@@ -416,10 +420,10 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
             border: Border(top: BorderSide(color: AppColors.border)),
           ),
           child: PrimaryButton(
-            label: 'تأكيد وإرسال الطلب',
+            label: 'انشر الطلب للفنيين',
             icon: Icons.send_rounded,
             isLoading: sending,
-            onPressed: sending || !technician.canReceiveOrders ? null : _submit,
+            onPressed: sending || availableProvidersCount == 0 ? null : _submit,
           ),
         ),
       ),

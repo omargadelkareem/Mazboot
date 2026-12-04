@@ -5,6 +5,7 @@ import '../models/conversation.dart';
 import '../models/customer_profile.dart';
 import '../models/review.dart';
 import '../models/service_category.dart';
+import '../models/service_offer.dart';
 import '../models/service_order.dart';
 import '../models/technician.dart';
 
@@ -36,6 +37,10 @@ abstract class CustomerRepository {
   Stream<ServiceOrder?> watchOrder(String orderId);
 
   Future<ServiceOrder> createOrder(ServiceOrder draft);
+
+  Stream<List<ServiceOffer>> watchOffers(String orderId);
+
+  Future<void> acceptOffer(String orderId, ServiceOffer offer);
 
   Future<void> requestCancellation(String orderId, String reason);
 

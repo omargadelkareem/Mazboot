@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../core/services/auth_service.dart';
 import '../models/chat_message.dart';
 import '../models/provider_conversation.dart';
+import '../models/service_offer.dart';
 import '../models/service_order.dart';
 import '../models/technician.dart';
 import 'provider_repository.dart';
@@ -23,6 +24,7 @@ class LocalProviderRepository implements ProviderRepository {
 
   late Technician _profile;
   late List<ServiceOrder> _orders;
+  late Map<String, ServiceOffer> _offers;
   late Map<String, List<ChatMessage>> _messages;
 
   @override
@@ -54,6 +56,13 @@ class LocalProviderRepository implements ProviderRepository {
 
     yield find();
     yield* _changes.stream.map((_) => find());
+  }
+
+  @override
+  Stream<ServiceOffer?> watchOffer(String orderId) async* {
+    ServiceOffer? current() => _offers[orderId];
+    yield current();
+    yield* _changes.stream.map((_) => current());
   }
 
   @override
@@ -107,6 +116,36 @@ class LocalProviderRepository implements ProviderRepository {
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     await _persistOrders();
+    _notify();
+  }
+
+  @override
+  Future<void> submitOffer({
+    required String orderId,
+    required int price,
+    required String note,
+    required int estimatedArrivalMinutes,
+    required bool includesMaterials,
+  }) async {
+    final order = _orders.where((item) => item.id == orderId).firstOrNull;
+    if (order == null || order.status != ServiceOrderStatus.awaitingOffers) {
+      throw StateError('الطلب لم يعد متاحًا للعروض');
+    }
+    if (price < 1) throw StateError('اكتب سعر عرض صحيح');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final existing = _offers[orderId];
+    _offers[orderId] = ServiceOffer(
+      id: currentUid,
+      requestId: orderId,
+      providerId: currentUid,
+      price: price,
+      note: note.trim(),
+      estimatedArrivalMinutes: estimatedArrivalMinutes,
+      includesMaterials: includesMaterials,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    );
+    await _persistOffers();
     _notify();
   }
 
@@ -207,15 +246,15 @@ class LocalProviderRepository implements ProviderRepository {
         ? <ServiceOrder>[
             ServiceOrder(
               id: 'HT-PRO-1001',
-              technicianId: 'demo-provider',
+              technicianId: '',
               customerId: 'demo-customer-1',
               categoryId: 'electricity',
               problem: 'الكهرباء بتفصل من لوحة الشقة كل شوية.',
-              address: 'مدينة نصر، شارع أحمد فخري، عمارة 12',
+              address: 'مدينة نصر، القاهرة',
               date: 'اليوم',
               time: '4:00 م - 6:00 م',
               visitFee: 0,
-              status: ServiceOrderStatus.sent,
+              status: ServiceOrderStatus.awaitingOffers,
               createdAt: now - const Duration(minutes: 18).inMilliseconds,
               updatedAt: now - const Duration(minutes: 18).inMilliseconds,
             ),
@@ -253,6 +292,16 @@ class LocalProviderRepository implements ProviderRepository {
                 (map) => ServiceOrder.fromMap(map['id']?.toString() ?? '', map),
               )
               .toList();
+
+    final offerRoot = _objectMap(_box.read<Object?>('demo_provider_offers'));
+    _offers = <String, ServiceOffer>{};
+    if (offerRoot != null) {
+      for (final entry in offerRoot.entries) {
+        final map = _objectMap(entry.value);
+        if (map == null) continue;
+        _offers[entry.key.toString()] = ServiceOffer.fromMap(currentUid, map);
+      }
+    }
 
     final messageRoot = _objectMap(
       _box.read<Object?>('demo_provider_messages'),
@@ -315,6 +364,11 @@ class LocalProviderRepository implements ProviderRepository {
     ),
   );
 
+  Future<void> _persistOffers() => _box.write(
+    'demo_provider_offers',
+    _offers.map((key, value) => MapEntry(key, value.toMap())),
+  );
+
   void _notify() {
     if (!_changes.isClosed) _changes.add(null);
   }
@@ -329,4 +383,8 @@ class LocalProviderRepository implements ProviderRepository {
     if (value is! List) return <Map<Object?, Object?>>[];
     return value.map(_objectMap).whereType<Map<Object?, Object?>>().toList();
   }
+}
+
+extension _FirstOrNull<T> on Iterable<T> {
+  T? get firstOrNull => isEmpty ? null : first;
 }

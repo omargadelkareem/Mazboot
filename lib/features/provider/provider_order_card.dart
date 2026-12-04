@@ -6,6 +6,7 @@ import '../../models/service_order.dart';
 import '../home/home_cubit.dart';
 
 Color providerOrderStatusColor(ServiceOrderStatus status) => switch (status) {
+  ServiceOrderStatus.awaitingOffers => AppColors.primaryDark,
   ServiceOrderStatus.sent => AppColors.orange,
   ServiceOrderStatus.accepted => AppColors.navy,
   ServiceOrderStatus.onTheWay => const Color(0xFF7259C7),
@@ -16,6 +17,7 @@ Color providerOrderStatusColor(ServiceOrderStatus status) => switch (status) {
 
 ServiceOrderStatus? providerNextStatus(ServiceOrderStatus status) =>
     switch (status) {
+      ServiceOrderStatus.awaitingOffers => null,
       ServiceOrderStatus.sent => ServiceOrderStatus.accepted,
       ServiceOrderStatus.accepted => ServiceOrderStatus.onTheWay,
       ServiceOrderStatus.onTheWay => ServiceOrderStatus.inProgress,
@@ -24,6 +26,7 @@ ServiceOrderStatus? providerNextStatus(ServiceOrderStatus status) =>
     };
 
 String providerActionLabel(ServiceOrderStatus status) => switch (status) {
+  ServiceOrderStatus.awaitingOffers => 'تقديم عرض سعر',
   ServiceOrderStatus.sent => 'قبول الطلب',
   ServiceOrderStatus.accepted => 'أنا في الطريق',
   ServiceOrderStatus.onTheWay => 'بدء التنفيذ',

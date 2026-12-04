@@ -211,7 +211,7 @@ class TechnicianProfileScreen extends StatelessWidget {
             icon: Icons.arrow_back_rounded,
             height: 52,
             onPressed: technician.canReceiveOrders
-                ? () => context.push('/request/${technician.id}')
+                ? () => context.push('/request/${technician.categoryId}')
                 : null,
           ),
         ),
