@@ -27,7 +27,7 @@
         },
         "services": {
           ".write": "auth != null && auth.uid == $providerId && root.child('public_providers').child($providerId).child('approvalStatus').val() == 'approved'",
-          ".validate": "newData.hasChildren() && newData.numChildren() <= 12",
+          ".validate": "newData.hasChildren()",
           "$serviceId": {
             ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 60"
           }
